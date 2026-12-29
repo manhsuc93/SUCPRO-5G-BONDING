@@ -1,0 +1,33 @@
+{
+  "id": "/pwa/",
+  "name": "RatoNet GPS",
+  "short_name": "RatoNet GPS",
+  "description": "Envia a posição do streamer IRL ao RatoNet durante a transmissão.",
+  "lang": "pt-BR",
+  "start_url": "/pwa/",
+  "scope": "/pwa/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#120F0C",
+  "theme_color": "#120F0C",
+  "icons": [
+    {
+      "src": "/static/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/brand/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/static/brand/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

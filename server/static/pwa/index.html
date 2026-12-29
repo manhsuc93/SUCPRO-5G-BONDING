@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Configurar o GPS · RatoNet</title>
+<meta name="description" content="Configure o celular para enviar a sua posição ao RatoNet durante a transmissão.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#120F0C">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RatoNet GPS">
+<link rel="manifest" href="/static/pwa/manifest.json">
+<link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/brand/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
+<link rel="preload" href="/static/fonts/atkinson-hyperlegible-next-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/barlow-semi-condensed-700-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/base.css">
+<style>
+  .tela { width: 100%; max-width: 480px; margin-inline: auto; display: grid; gap: var(--e-16); align-content: start;
+    padding: calc(var(--topo) + env(safe-area-inset-top, 0px) + var(--e-24)) max(var(--e-16), env(safe-area-inset-right, 0px))
+             calc(var(--e-24) + env(safe-area-inset-bottom, 0px)) max(var(--e-16), env(safe-area-inset-left, 0px)); }
+  .painel { padding: var(--e-24) var(--e-20); display: grid; gap: var(--e-24); }
+  .painel-cabeca { display: grid; gap: var(--e-8); }
+  .form { display: grid; gap: var(--e-20); }
+  .nota { display: flex; gap: var(--e-12); align-items: flex-start; padding-inline: var(--e-4); color: var(--texto-2); font-size: var(--texto-14); }
+  .nota .ico { color: var(--cor-principal); margin-top: 1px; }
+  @media (min-width: 768px) { .tela { padding-top: calc(var(--topo) + var(--e-32) * 2); } }
+</style>
+</head>
+<body>
+<a class="pular" href="#conteudo">Pular para o formulário</a>
+<header class="topo">
+  <div class="topo-esq">
+    <span class="marca"><svg class="marca-simbolo" viewBox="0 0 32 32" aria-hidden="true"><use href="/static/icons/icons.svg#pino-rato"/></svg><span translate="no">RatoNet</span></span>
+    <span class="topo-divisor" aria-hidden="true"></span>
+    <span class="texto-2">GPS</span>
+  </div>
+  <div class="topo-dir"></div>
+</header>
+
+<main id="conteudo" class="tela">
+  <section class="vidro painel" aria-labelledby="titulo">
+    <div class="painel-cabeca">
+      <h1 id="titulo">Configurar o GPS</h1>
+      <p class="texto-2">Este celular manda a sua posição ao RatoNet enquanto você transmite.</p>
+    </div>
+
+    <!-- action="#" e campos sem name: se o Enter vier antes do JS, a key não vai parar na URL -->
+    <form class="form" id="loginForm" action="#" novalidate>
+      <div class="campo">
+        <label for="serverUrl">Servidor</label>
+        <input class="entrada num" type="url" id="serverUrl" inputmode="url" autocomplete="url"
+               autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" aria-describedby="serverUrl-ajuda">
+        <p class="campo-ajuda" id="serverUrl-ajuda">Já vem com o endereço deste site. Mude só se usar outro servidor.</p>
+      </div>
+      <div class="campo">
+        <label for="apiKey">API key</label>
+        <div class="campo-segredo">
+          <input class="entrada num" type="password" id="apiKey" autocomplete="off" autocapitalize="none"
+                 autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="apiKey-ajuda">
+          <button type="button" class="botao botao-icone" data-segredo="apiKey" data-nome="API key" aria-pressed="false" aria-label="Mostrar API key">
+            <svg class="ico ico-mostrar" aria-hidden="true"><use href="/static/icons/icons.svg#i-olho"/></svg>
+            <svg class="ico ico-ocultar" aria-hidden="true"><use href="/static/icons/icons.svg#i-olho-fechado"/></svg>
+          </button>
+        </div>
+        <p class="campo-ajuda" id="apiKey-ajuda">A mesma key que você usa no painel. Fica salva só neste celular.</p>
+      </div>
+      <p class="campo-erro" id="error" role="alert" hidden><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-alerta"/></svg><span id="errorText"></span></p>
+      <button type="submit" class="botao botao-primario botao-largo botao-gigante" id="btnLogin">Conectar</button>
+    </form>
+  </section>
+
+  <p class="nota"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-pino"/></svg>
+    <span>Para usar no carro, adicione à tela de início pelo menu do navegador e deixe o app aberto na frente: com a tela bloqueada o navegador para o GPS.</span></p>
+</main>
+
+<script src="/static/js/dom.js"></script>
+<script src="/static/js/ui.js"></script>
+<script>
+// Registra Service Worker
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/pwa/sw.js', { scope: '/pwa/' }).catch(() => {});
+}
+
+const form = document.getElementById('loginForm');
+const $server = document.getElementById('serverUrl');
+const $key = document.getElementById('apiKey');
+const $error = document.getElementById('error');
+const $errorText = document.getElementById('errorText');
+const $btn = document.getElementById('btnLogin');
+
+function showError(message, field) {
+  $errorText.textContent = message;
+  $error.hidden = !message;
+  for (const el of [$server, $key]) {
+    if (el === field) el.setAttribute('aria-invalid', 'true');
+    else el.removeAttribute('aria-invalid');
+    el.setAttribute('aria-describedby', el === field ? `${el.id}-ajuda error` : `${el.id}-ajuda`);
+  }
+  if (field) field.focus();
+}
+
+if (!window.isSecureContext) {
+  showError('GPS e uso offline exigem HTTPS. Abra o endereço seguro do servidor (https://).');
+  $btn.disabled = true;
+}
+
+// Auto-preenche se já logou antes
+const saved = JSON.parse(localStorage.getItem('ratonet_creds') || 'null');
+if (saved) {
+  $server.value = saved.serverUrl || '';
+  $key.value = saved.apiKey || '';
+}
+
+// Auto-detecta servidor
+if (!$server.value) $server.value = window.location.origin;
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if ($btn.disabled) return;
+  const serverUrl = RatoNetUI.safeURL($server.value.trim()).replace(/\/$/, '');
+  const apiKey = $key.value.trim();
+  if (!serverUrl) return showError('Use um endereço completo, começando com https://', $server);
+  if (!apiKey) return showError('Cole a API key do seu painel.', $key);
+
+  showError('');
+  $btn.disabled = true;
+  $btn.setAttribute('aria-busy', 'true');
+  $btn.textContent = 'Verificando…';
+
+  let field = null;
+  try {
+    // Verifica credenciais via /api/me; o streamer_id vem do próprio perfil da key.
+    let res;
+    try {
+      res = await fetch(`${serverUrl}/api/me`, { headers: { Authorization: `Bearer ${apiKey}` } });
+    } catch {
+      field = $server;
+      throw new Error('Não deu para falar com o servidor. Confira o endereço e a internet e tente de novo.');
+    }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) field = $key;
+      throw new Error(res.status === 401
+        ? `${data.detail || 'API key inválida'}. Copie a key de novo no painel.`
+        : res.status >= 500 || !data.detail
+          ? `O servidor respondeu com erro ${res.status}. Tente de novo em instantes.`
+          : data.detail);
+    }
+    const profile = await res.json().catch(() => ({}));
+    if (!profile.id) throw new Error('Esse endereço não é de um servidor RatoNet. Confira o campo Servidor.');
+    if (!profile.approved) throw new Error('Seu cadastro ainda espera a aprovação do administrador. Tente de novo depois.');
+
+    // Salva credenciais (formato que o tracker e a fila usam)
+    const creds = { serverUrl, streamerId: profile.id, apiKey, name: profile.name,
+                    color: profile.color, publicLocation: profile.public_location !== false };
+    localStorage.setItem('ratonet_creds', JSON.stringify(creds));
+
+    // Redireciona para tracker
+    window.location.href = '/pwa/tracker.html';
+  } catch (err) {
+    showError(err.message, field);
+    $btn.disabled = false;
+    $btn.removeAttribute('aria-busy');
+    $btn.textContent = 'Conectar';
+  }
+});
+</script>
+</body>
+</html>
