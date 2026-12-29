@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-overlay>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RatoNet · overlay de doações LivePix</title>
+<meta name="description" content="Overlay de alertas de doação do LivePix para o OBS, no visual do RatoNet.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#120F0C">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/brand/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
+<link rel="preload" href="/static/fonts/barlow-semi-condensed-700-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/atkinson-hyperlegible-mono-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/base.css">
+<style>
+  .alert-container { position: fixed; left: 50%; bottom: var(--e-32); transform: translateX(-50%);
+    width: min(560px, calc(100vw - var(--e-32))); }
+  /* entra e sai só com opacidade: nada de pulo ou brilho sobre o vídeo */
+  .alert { display: grid; gap: var(--e-12); opacity: 0; transition: opacity var(--dur-media) var(--ease-out); }
+  .alert.show { opacity: 1; }
+  .alert-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-4) var(--e-16); }
+  /* nome comprido ocupa a linha toda e o valor desce, em vez de espremer o nome */
+  .alert-sender { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .alert-amount { color: var(--cor-principal); white-space: nowrap; flex-shrink: 0; }
+  .alert-message { font-size: var(--texto-18); line-height: 1.4; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .alert-bar { height: 4px; border-radius: var(--raio-pilula); background: var(--cor-principal); transform-origin: left; }
+  .alert.show .alert-bar { animation: shrink 6s linear forwards; }
+  @keyframes shrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+  @media (prefers-reduced-motion: reduce) { .alert-bar { display: none; } }
+</style>
+</head>
+<body>
+<div class="alert-container">
+  <div id="alert" class="placa alert" aria-live="polite">
+    <div class="alert-header">
+      <p id="alert-sender" class="placa-titulo alert-sender"></p>
+      <p id="alert-amount" class="placa-numero medio alert-amount"></p>
+    </div>
+    <p id="alert-message" class="alert-message" hidden></p>
+    <div id="alert-bar" class="alert-bar" aria-hidden="true"></div>
+  </div>
+</div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const streamerId = params.get('streamer_id');
+const pullKey = params.get('pull_key');
+
+let livepixToken = '';
+let livepixWs = null;
+let alertQueue = [];
+let showing = false;
+
+// Link sem streamer_id/pull_key ou recusado: placa fixa, como nos outros overlays, e sem alertas.
+let linkRuim = false;
+function avisoLink(ruim) {
+  if (ruim === linkRuim) return;
+  linkRuim = showing = ruim;
+  if (ruim) { livepixToken = ''; connectLivePix(); }
+  const msg = document.getElementById('alert-message');
+  document.getElementById('alert-sender').textContent = 'Link inválido';
+  document.getElementById('alert-amount').textContent = '';
+  msg.textContent = 'Copie o link do overlay de novo no painel.';
+  msg.hidden = false;
+  document.getElementById('alert-bar').hidden = ruim;
+  document.getElementById('alert').classList.toggle('show', ruim);
+}
+
+// Token do LivePix vem da API do overlay (config do streamer), autenticada pela pull_key.
+async function fetchToken() {
+  if (!streamerId || !pullKey) return avisoLink(true);
+  try {
+    const r = await fetch(`/api/overlay/data/${encodeURIComponent(streamerId)}?pull_key=${encodeURIComponent(pullKey)}`, { cache: 'no-store' });
+    if ([401, 404, 422].includes(r.status)) return avisoLink(true);
+    if (r.ok) {
+      avisoLink(false);
+      const data = await r.json();
+      const newToken = data.livepix_token || '';
+      if (newToken !== livepixToken) {
+        livepixToken = newToken;
+        connectLivePix();
+      }
+    }
+  } catch {}
+}
+
+function connectLivePix() {
+  if (livepixWs) { livepixWs.onclose = null; livepixWs.close(); livepixWs = null; }
+  if (!livepixToken) return;
+
+  livepixWs = new WebSocket(`wss://ws.livepix.gg/events?token=${encodeURIComponent(livepixToken)}`);
+
+  livepixWs.onmessage = (e) => {
+    try {
+      const data = JSON.parse(e.data);
+      if (data.event === 'donation' || data.type === 'donation') {
+        const donation = data.data || data;
+        alertQueue.push({
+          sender: donation.sender || donation.name || 'Anônimo',
+          amount: formatAmount(donation.amount || donation.value || 0),
+          message: donation.message || donation.msg || '',
+        });
+        processQueue();
+      }
+    } catch {}
+  };
+
+  livepixWs.onclose = () => {
+    if (livepixToken) setTimeout(connectLivePix, 5000);
+  };
+
+  livepixWs.onerror = () => livepixWs.close();
+}
+
+function formatAmount(value) {
+  const num = parseFloat(value);
+  if (isNaN(num)) return `R$ ${value}`;
+  return `R$ ${num.toFixed(2).replace('.', ',')}`;
+}
+
+function processQueue() {
+  if (showing || alertQueue.length === 0) return;
+  showing = true;
+  const item = alertQueue.shift();
+  showAlert(item.sender, item.amount, item.message);
+}
+
+function showAlert(sender, amount, message) {
+  const el = document.getElementById('alert');
+  const msg = document.getElementById('alert-message');
+  document.getElementById('alert-sender').textContent = String(sender);
+  document.getElementById('alert-amount').textContent = amount;
+  msg.textContent = String(message);
+  msg.hidden = !message;
+
+  el.classList.remove('show');
+  void el.offsetHeight; // reinicia a barra de tempo
+  el.classList.add('show');
+
+  setTimeout(() => {
+    el.classList.remove('show');
+    setTimeout(() => {
+      showing = false;
+      processQueue();
+    }, 400);
+  }, 6000);
+}
+
+fetchToken();
+setInterval(fetchToken, 300000); // busca o token de novo a cada 5 min
+
+// ?test=1 mostra um alerta para posicionar o overlay no OBS
+if (params.get('test') === '1') {
+  setTimeout(() => {
+    alertQueue.push({ sender: 'Teste', amount: 'R$ 10,00', message: 'Alerta de teste: o overlay do LivePix está funcionando.' });
+    processQueue();
+  }, 1000);
+}
+</script>
+</body>
+</html>
