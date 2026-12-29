@@ -1,0 +1,1095 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Painel do streamer · RatoNet</title>
+<meta name="description" content="Painel do streamer da RatoNet: perfil, privacidade, conexão do equipamento, destinos RTMP e overlays.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#120F0C">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/static/brand/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/brand/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/brand/apple-touch-icon.png">
+<link rel="preload" href="/static/fonts/atkinson-hyperlegible-next-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/barlow-semi-condensed-700-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/vendor/leaflet-1.9.4/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=">
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/base.css">
+<script src="/static/vendor/leaflet-1.9.4/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" defer></script>
+<script src="/static/js/ui.js" defer></script>
+<style>
+/* Só layout desta página; cor, tipo e componentes vêm da base (var(--...)). */
+.mapa-fundo { position: fixed; inset: 0; z-index: var(--z-mapa); }
+/* abaixo de 1180 px o painel cobriria a atribuição do mapa: sem mapa */
+@media (max-width: 1179px) { .mapa-fundo { display: none; } }
+
+/* entrar: o mesmo do admin (topo e cartão no meio do espaço abaixo dele) */
+.entrar { position: fixed; z-index: var(--z-painel); inset: calc(var(--topo) + env(safe-area-inset-top, 0px)) 0 0;
+  display: grid; place-items: center; padding: var(--e-16); overflow-y: auto; }
+.entrar-cartao { width: min(420px, 100%); padding: var(--e-32) var(--e-24) var(--e-24); display: grid; gap: var(--e-20); }
+.entrar-cartao header { display: grid; gap: var(--e-8); }
+/* link no meio da frase: alvo de 44 px sem mexer na altura da linha */
+.campo-ajuda a { padding-block: 13px; }
+
+.topo-dir .nome-topo { min-width: 0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.painel { position: relative; z-index: 1; display: grid; gap: var(--e-16); align-items: start;
+  grid-template-columns: 220px minmax(0, 680px);
+  padding: calc(var(--topo) + env(safe-area-inset-top, 0px) + var(--e-24)) var(--e-24) var(--e-32); }
+.abas { position: sticky; top: calc(var(--topo) + env(safe-area-inset-top, 0px) + var(--e-24)); display: grid; gap: var(--e-4);
+  padding: var(--e-8); border-radius: calc(var(--raio-linha) + var(--e-8)); }
+.abas a { display: flex; align-items: center; gap: var(--e-12); min-height: var(--toque); padding: var(--e-8) var(--e-12);
+  border-radius: var(--raio-linha); color: var(--texto-2); font-weight: 700; text-decoration: none;
+  transition: transform var(--dur-toque) var(--ease-out); }
+.abas a:active { transform: scale(var(--escala-toque)); }
+.abas a[aria-current="page"] { background: var(--selecionado); box-shadow: inset 0 0 0 1px var(--anel-selecionado); color: var(--texto); }
+.abas a[aria-current="page"] .ico { color: var(--cor-principal); }
+.secao { padding: var(--e-24); display: grid; gap: var(--e-24); min-width: 0; }
+.secao-cabeca { display: grid; gap: var(--e-8); }
+.secao-cabeca p, .bloco > p { color: var(--texto-2); max-width: var(--medida-texto); }
+.bloco > .botao, .campos > .botao, .campo > .botao { justify-self: start; }
+#dash-cam-seg { justify-self: start; max-width: 100%; }
+#dash-cam-seg button { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.campos { display: grid; gap: var(--e-20); }
+.acoes { display: flex; flex-wrap: wrap; gap: var(--e-8); }
+code { font-family: var(--fonte-numero); }
+
+/* início */
+.eu { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: var(--e-12); align-items: center; }
+.eu h1 { overflow-wrap: anywhere; }
+.eu .linha-meta { margin-top: var(--e-8); }
+.avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.aviso { display: flex; gap: var(--e-12); align-items: flex-start; padding: var(--e-12) var(--e-16); border-radius: var(--raio-linha);
+  background: var(--preenchimento); border: 1px solid var(--linha); color: var(--texto-2); }
+.aviso .ico { color: var(--cor-principal); margin-top: var(--e-4); }
+.ao-vivo { display: grid; gap: var(--e-20); }
+.saude { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--e-12); flex-wrap: wrap; }
+textarea.config { white-space: pre; overflow-x: auto; resize: none; }
+
+/* perfil */
+fieldset.campo { border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset.campo legend { display: flex; width: 100%; justify-content: space-between; gap: var(--e-8); padding: 0; margin-bottom: var(--e-8);
+  font: 700 var(--texto-14)/1.3 var(--fonte-texto); color: var(--texto-2); }
+fieldset.campo legend span { font-weight: 400; color: var(--texto-3); }
+.socials { display: grid; gap: var(--e-8); }
+.social { display: flex; gap: var(--e-8); }
+.social .entrada { flex: 1; min-width: 0; }
+.cor-linha { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-16); }
+.cor { width: 72px; height: var(--toque); padding: var(--e-4); cursor: pointer;
+  border: 1px solid var(--linha-forte); border-radius: var(--raio-linha); background: var(--campo-fundo); }
+.cor::-webkit-color-swatch-wrapper { padding: 0; }
+.cor::-webkit-color-swatch { border: 0; border-radius: var(--e-12); }
+.cor::-moz-color-swatch { border: 0; border-radius: var(--e-12); }
+.previa { display: inline-flex; align-items: center; gap: var(--e-4); min-width: 0; }
+.previa .marcador-etiqueta { position: static; transform: none; }
+.previa-pino { width: 28px; height: 28px; color: var(--cor-principal); flex-shrink: 0; filter: var(--pino-contorno); }
+
+/* destinos e overlays */
+.destinos { display: grid; gap: var(--e-12); }
+.destino { display: grid; gap: var(--e-12); padding: var(--e-16); border: 1px solid var(--linha); border-radius: var(--raio-linha); background: var(--preenchimento); }
+.destino-topo { display: flex; align-items: center; gap: var(--e-12); }
+.destino-nome { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 700 var(--texto-18)/var(--altura-titulo) var(--fonte-titulo); }
+.overlays { display: grid; }
+.overlay { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-12); padding: var(--e-12) 0; border-bottom: 1px solid var(--linha-fraca); }
+.overlay:last-child { border-bottom: 0; }
+.overlay-txt { flex: 1 1 180px; min-width: 0; display: grid; gap: var(--e-4); justify-items: start; }
+.overlay-nome { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-8); font-weight: 700; }
+.overlay-acoes { display: flex; gap: var(--e-8); }
+
+@media (hover: hover) and (pointer: fine) {
+  .abas a:hover:not([aria-current]) { background: var(--preenchimento); color: var(--texto); }
+}
+
+/* celular: uma coluna e as seções numa barra embaixo, no alcance do polegar */
+@media (max-width: 767px) {
+  /* foco e âncora param acima da barra de abas de baixo, como o padding do .painel */
+  html { scroll-padding-bottom: calc(64px + var(--e-32) + env(safe-area-inset-bottom, 0px)); }
+  .painel { grid-template-columns: minmax(0, 1fr);
+    padding: calc(var(--topo) + env(safe-area-inset-top, 0px) + var(--e-8)) var(--e-8) calc(64px + var(--e-32) + env(safe-area-inset-bottom, 0px)); }
+  .abas { position: fixed; z-index: var(--z-folha); top: auto; left: var(--e-8); right: var(--e-8);
+    bottom: calc(var(--e-8) + env(safe-area-inset-bottom, 0px));
+    grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: var(--e-4); background: var(--topo-fundo); }
+  .abas a { flex-direction: column; justify-content: center; gap: var(--e-4); min-height: 56px; padding: var(--e-4);
+    font-size: var(--texto-14); line-height: 1.1; }
+  .secao { padding: var(--e-20) var(--e-16); }
+  .botao-sair .rotulo { display: none; }
+}
+</style>
+</head>
+<body>
+
+<a id="pular" class="pular" href="#conteudo" hidden>Pular para o conteúdo</a>
+<div id="mapa" class="mapa mapa-fundo" hidden></div>
+
+<!-- o topo aparece também no entrar, como no admin e na PWA; o lado direito só depois de entrar -->
+<header class="topo">
+  <div class="topo-esq">
+    <a class="marca" href="/"><svg class="marca-simbolo" viewBox="0 0 32 32" aria-hidden="true"><use href="/static/icons/icons.svg#pino-rato"/></svg><span translate="no">RatoNet</span></a>
+    <span class="topo-divisor" aria-hidden="true"></span>
+    <span class="esconder-celular">Painel do streamer</span>
+  </div>
+  <div id="topo-dir" class="topo-dir" hidden>
+    <span id="hdr-name" class="nome-topo esconder-celular"></span>
+    <span id="hdr-status" class="selo"></span>
+    <button type="button" class="botao botao-terciario botao-sair" onclick="doLogout()" aria-label="Sair do painel"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-sair"/></svg><span class="rotulo">Sair</span></button>
+  </div>
+</header>
+
+<!-- Entrar -->
+<main id="login-screen" class="entrar">
+  <form id="form-login" class="entrar-cartao vidro" action="#" novalidate>
+    <header>
+      <h1 class="h2">Entrar no painel</h1>
+      <p class="texto-2">Use a API key que você recebeu no cadastro.</p>
+    </header>
+    <div class="campo">
+      <label for="login-key">API key</label>
+      <!-- sem name: se o JS falhar, o formulário não leva a key para a URL -->
+      <div class="campo-segredo">
+        <input class="entrada num" id="login-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="login-error">
+        <button type="button" class="botao botao-icone" data-segredo="login-key" data-nome="key" aria-pressed="false" aria-label="Mostrar key"><svg class="ico ico-mostrar" aria-hidden="true"><use href="/static/icons/icons.svg#i-olho"/></svg><svg class="ico ico-ocultar" aria-hidden="true"><use href="/static/icons/icons.svg#i-olho-fechado"/></svg></button>
+      </div>
+      <p class="campo-erro" id="login-error" role="alert" hidden></p>
+    </div>
+    <button type="submit" id="login-btn" class="botao botao-primario botao-largo">Entrar</button>
+    <p class="legenda texto-3">A key fica salva neste navegador até você sair.</p>
+  </form>
+</main>
+
+<!-- Painel -->
+<div id="panel" hidden>
+  <div class="painel">
+    <nav class="abas vidro" aria-label="Seções do painel">
+      <a class="tab-btn" href="#inicio" data-tab="inicio"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-ao-vivo"/></svg>Início</a>
+      <a class="tab-btn" href="#perfil" data-tab="perfil"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-usuario"/></svg>Perfil</a>
+      <a class="tab-btn" href="#destinos" data-tab="destinos"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-play"/></svg>Destinos</a>
+      <a class="tab-btn" href="#overlays" data-tab="overlays"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-grade"/></svg>Overlays</a>
+    </nav>
+
+    <main id="conteudo" class="secoes">
+      <!-- Início: estado da live e conexão do equipamento -->
+      <section id="tab-inicio" class="tab-content secao vidro" aria-labelledby="t-inicio" hidden>
+        <div class="eu">
+          <span id="dash-avatar" class="avatar grande" aria-hidden="true"></span>
+          <div>
+            <h1 id="t-inicio" class="h2" tabindex="-1"><span id="dash-name"></span></h1>
+            <div class="linha-meta"><span id="dash-live" class="selo"></span><span id="dash-mapa" class="linha-sub"></span></div>
+          </div>
+        </div>
+        <p id="dash-aviso" class="aviso" hidden><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-alerta"/></svg><span></span></p>
+
+        <div id="dash-off" class="vazio" hidden>
+          <svg class="vazio-simbolo" viewBox="0 0 32 32" aria-hidden="true"><use href="/static/icons/icons.svg#pino-rato"/></svg>
+          <h2 class="h3">Você está offline</h2>
+          <p>Ligue o agente de campo ou abra o rastreador GPS no celular. Esta tela atualiza sozinha.</p>
+        </div>
+
+        <div id="dash-on" class="ao-vivo" hidden>
+          <div id="dash-vel" class="numero-grande"><b class="num" id="dash-speed"></b><span class="unidade">km/h</span></div>
+          <div class="bloco">
+            <div class="bloco-titulo">Saúde do vídeo <span id="dash-bitrate" class="num"></span></div>
+            <div class="saude">
+              <b id="dash-health-word" class="h3"></b>
+              <div id="dash-nota" class="numero-grande medio"><b class="num" id="dash-health"></b><span class="unidade">/ 100</span></div>
+            </div>
+            <div id="dash-medidor" class="medidor" role="meter" aria-valuemin="0" aria-valuemax="100" aria-label="Saúde do vídeo"></div>
+            <p id="dash-health-msg" class="legenda texto-2"></p>
+          </div>
+          <div id="dash-cameras" class="bloco" hidden>
+            <div class="bloco-titulo" id="t-cameras">Câmera no ar</div>
+            <div id="dash-cam-seg" class="segmentado" role="group" aria-labelledby="t-cameras"></div>
+          </div>
+          <dl class="dados">
+            <div><dt>Posição</dt><dd id="dash-gps"></dd></div>
+            <div id="dash-bat-linha"><dt>Bateria</dt><dd id="dash-battery"></dd></div>
+          </dl>
+        </div>
+
+        <div class="bloco" aria-labelledby="t-equip">
+          <h2 id="t-equip" class="h3">Conexão do equipamento</h2>
+          <p>O agente de campo e o rastreador GPS entram com a sua API key. Não mostre esta parte da tela na live.</p>
+          <div class="campo">
+            <label for="eq-key">API key</label>
+            <div class="campo-acao">
+              <div class="campo-segredo">
+                <input class="entrada num" id="eq-key" type="password" readonly autocomplete="off" spellcheck="false">
+                <button type="button" class="botao botao-icone" data-segredo="eq-key" data-nome="API key" aria-pressed="false" aria-label="Mostrar API key"><svg class="ico ico-mostrar" aria-hidden="true"><use href="/static/icons/icons.svg#i-olho"/></svg><svg class="ico ico-ocultar" aria-hidden="true"><use href="/static/icons/icons.svg#i-olho-fechado"/></svg></button>
+              </div>
+              <button type="button" class="botao botao-secundario" data-copiar-de="#eq-key" data-copiado="Copiada"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-copiar"/></svg><span class="rotulo">Copiar</span></button>
+            </div>
+          </div>
+          <div class="campo">
+            <label for="field-config">Arquivo .env do agente de campo</label>
+            <textarea id="field-config" class="entrada num config" rows="6" readonly spellcheck="false" wrap="off"></textarea>
+            <p class="campo-ajuda">Salve como <code>.env</code> na pasta do agente. Aqui a key aparece oculta; na cópia ela vai inteira.</p>
+            <button type="button" id="copiar-env" class="botao botao-secundario" data-copiado="Copiado" disabled><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-copiar"/></svg><span class="rotulo">Copiar .env</span></button>
+          </div>
+          <div class="campo">
+            <label for="pwa-url">Rastreador GPS no celular</label>
+            <div class="campo-acao">
+              <input class="entrada num" id="pwa-url" readonly>
+              <button type="button" class="botao botao-secundario" data-copiar-de="#pwa-url" data-copiado="Copiado"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-copiar"/></svg><span class="rotulo">Copiar</span></button>
+            </div>
+            <p class="campo-ajuda">Abra esse endereço no navegador do celular e entre com a mesma API key. <a href="/pwa/" target="_blank" rel="noopener">Abrir aqui</a></p>
+          </div>
+        </div>
+        <div class="bloco" aria-labelledby="t-nova-key">
+          <h2 id="t-nova-key" class="h3">Gerar nova API key</h2>
+          <p>Use se a key vazou. A atual para de valer na hora, e o agente de campo e o rastreador GPS caem até você trocar pela nova.</p>
+          <button type="button" class="botao botao-secundario" onclick="rotateApiKey()"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-atualizar"/></svg>Gerar nova key</button>
+        </div>
+      </section>
+
+      <!-- Perfil, privacidade e exclusão -->
+      <section id="tab-perfil" class="tab-content secao vidro" aria-labelledby="t-perfil" hidden>
+        <header class="secao-cabeca">
+          <h1 id="t-perfil" class="h2" tabindex="-1">Perfil</h1>
+          <p>Nome, foto, cor e redes aparecem no mapa público e nos overlays.</p>
+        </header>
+        <form id="form-perfil" class="campos" action="#" novalidate>
+          <div class="campo">
+            <label for="pf-name">Nome</label>
+            <input class="entrada" id="pf-name" name="name" maxlength="100" autocomplete="nickname" aria-describedby="pf-name-erro">
+            <p class="campo-erro" id="pf-name-erro" hidden></p>
+          </div>
+          <div class="campo">
+            <label for="pf-avatar">Foto (link https)</label>
+            <div class="campo-acao">
+              <input class="entrada num" id="pf-avatar" name="avatar_url" type="url" inputmode="url" maxlength="500" autocomplete="photo" spellcheck="false" autocapitalize="off" placeholder="https://…" aria-describedby="pf-avatar-ajuda pf-avatar-erro">
+              <span id="pf-avatar-preview" class="avatar grande" aria-hidden="true"></span>
+            </div>
+            <p class="campo-ajuda" id="pf-avatar-ajuda">Deixe vazio para usar as suas iniciais.</p>
+            <p class="campo-erro" id="pf-avatar-erro" hidden></p>
+          </div>
+          <div class="campo">
+            <label for="pf-color">Cor no mapa</label>
+            <div class="cor-linha">
+              <input type="color" class="cor" id="pf-color" name="color" aria-describedby="pf-color-erro">
+              <span class="previa" id="pf-previa" aria-hidden="true"><svg class="previa-pino" viewBox="0 0 32 32"><use href="/static/icons/icons.svg#pino-rato"/></svg><span class="marcador-etiqueta"><span class="marcador-ponto"></span><span class="marcador-nome" id="pf-previa-nome"></span></span></span>
+            </div>
+            <p class="campo-ajuda">Ao lado, como o seu nome aparece no mapa.</p>
+            <p class="campo-erro" id="pf-color-erro" hidden></p>
+          </div>
+          <fieldset class="campo">
+            <legend>Redes sociais <span id="pf-socials-conta"></span></legend>
+            <ul id="pf-socials" class="socials" role="list"></ul>
+            <button type="button" id="pf-socials-add" class="botao botao-terciario" onclick="addSocial()"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-mais"/></svg>Adicionar rede</button>
+            <p class="campo-erro" id="pf-socials-erro" hidden></p>
+          </fieldset>
+          <button type="submit" id="pf-save" class="botao botao-primario">Salvar perfil</button>
+        </form>
+
+        <div class="bloco" aria-labelledby="t-privacidade">
+          <h2 id="t-privacidade" class="h3">Privacidade</h2>
+          <label class="toggle"><input type="checkbox" role="switch" id="pf-public-location" aria-describedby="pf-public-ajuda"> Mostrar minha posição no mapa público</label>
+          <p class="campo-ajuda" id="pf-public-ajuda">Desligado, o mapa público esconde onde você está. Os seus overlays continuam com a posição.</p>
+        </div>
+
+        <div class="bloco" aria-labelledby="t-excluir">
+          <h2 id="t-excluir" class="h3">Excluir conta</h2>
+          <p>Apaga perfil, API key, pull key, destinos e token LivePix, e derruba as sessões ao vivo. Não dá para desfazer.</p>
+          <button type="button" class="botao botao-secundario" onclick="deleteAccount()"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-lixeira"/></svg>Excluir minha conta</button>
+        </div>
+      </section>
+
+      <!-- Destinos RTMP -->
+      <section id="tab-destinos" class="tab-content secao vidro" aria-labelledby="t-destinos" hidden>
+        <header class="secao-cabeca">
+          <h1 id="t-destinos" class="h2" tabindex="-1">Destinos</h1>
+          <p>Para onde o servidor retransmite a sua live, até 5. A URL leva a sua chave de transmissão, por isso fica oculta.</p>
+        </header>
+        <p id="dest-load-erro" class="aviso" hidden><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-alerta"/></svg><span>Não deu para carregar os seus destinos. Recarregue a página antes de mexer neles.</span></p>
+        <ul id="dest-list" class="destinos" role="list"></ul>
+        <div id="dest-empty" class="vazio" hidden>
+          <svg class="vazio-simbolo" viewBox="0 0 32 32" aria-hidden="true"><use href="/static/icons/icons.svg#pino-rato"/></svg>
+          <h2 class="h3">Nenhum destino ainda</h2>
+          <p>Escolha a plataforma abaixo e cole a URL RTMP com a sua chave.</p>
+        </div>
+        <div class="campo">
+          <label for="dest-platform">Novo destino</label>
+          <div class="campo-acao">
+            <div class="selecao">
+              <select class="entrada" id="dest-platform" aria-describedby="dest-limite">
+                <option value="twitch">Twitch</option>
+                <option value="youtube">YouTube</option>
+                <option value="kick">Kick</option>
+                <option value="custom">Outro servidor RTMP</option>
+              </select>
+            </div>
+            <button type="button" id="dest-add" class="botao botao-secundario" onclick="addDestination()"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-mais"/></svg>Adicionar</button>
+          </div>
+          <p class="campo-ajuda" id="dest-limite"></p>
+        </div>
+        <button type="button" id="dest-save" class="botao botao-primario" onclick="saveDestinations()" hidden>Salvar destinos</button>
+      </section>
+
+      <!-- Overlays, pull key e LivePix -->
+      <section id="tab-overlays" class="tab-content secao vidro" aria-labelledby="t-overlays" hidden>
+        <header class="secao-cabeca">
+          <h1 id="t-overlays" class="h2" tabindex="-1">Overlays</h1>
+          <p>No OBS, adicione cada link como fonte de navegador. O link leva a sua pull key: quem tiver o link vê esses dados.</p>
+        </header>
+        <ul id="overlay-list" class="overlays" role="list"></ul>
+        <div class="bloco" aria-labelledby="t-pull">
+          <h2 id="t-pull" class="h3">Gerar nova pull key</h2>
+          <p>Use se um link vazou. Os links atuais param de funcionar e você troca todos no OBS.</p>
+          <button type="button" class="botao botao-secundario" onclick="rotatePullKey()"><svg class="ico" aria-hidden="true"><use href="/static/icons/icons.svg#i-atualizar"/></svg>Gerar nova pull key</button>
+        </div>
+        <div class="bloco" aria-labelledby="t-livepix">
+          <h2 id="t-livepix" class="h3">LivePix</h2>
+          <p>Com o seu token, o overlay LivePix mostra os alertas de doação.</p>
+          <div class="campo">
+            <label for="lp-token">Token LivePix</label>
+            <div class="campo-segredo">
+              <input class="entrada num" id="lp-token" type="password" maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="lp-ajuda lp-erro">
+              <button type="button" class="botao botao-icone" data-segredo="lp-token" data-nome="token" aria-pressed="false" aria-label="Mostrar token"><svg class="ico ico-mostrar" aria-hidden="true"><use href="/static/icons/icons.svg#i-olho"/></svg><svg class="ico ico-ocultar" aria-hidden="true"><use href="/static/icons/icons.svg#i-olho-fechado"/></svg></button>
+            </div>
+            <p class="campo-ajuda" id="lp-ajuda">Pegue o token no painel do <a href="https://livepix.gg" target="_blank" rel="noopener noreferrer">livepix.gg</a>. Para desligar os alertas, apague e salve.</p>
+            <p class="campo-erro" id="lp-erro" hidden></p>
+          </div>
+          <p id="lp-overlay-url" class="legenda texto-2"></p>
+          <button type="button" id="lp-save" class="botao botao-primario" onclick="saveLivePix()">Salvar token</button>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<dialog id="confirmar" class="dialogo" aria-labelledby="dlg-titulo" aria-describedby="dlg-texto">
+  <form method="dialog">
+    <h2 id="dlg-titulo" class="h3"></h2>
+    <p id="dlg-texto"></p>
+    <div class="campo" id="dlg-campo" hidden>
+      <label for="dlg-nome">Para confirmar, digite <b id="dlg-alvo"></b></label>
+      <input class="entrada" id="dlg-nome" autocomplete="off" spellcheck="false" autocapitalize="off">
+    </div>
+    <div class="dialogo-acoes">
+      <button type="button" id="dlg-cancelar" class="botao botao-secundario">Cancelar</button>
+      <button type="submit" id="dlg-ok" value="sim" class="botao botao-primario"></button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/js/dom.js"></script>
+<script>
+'use strict';
+const { escapeHTML: esc, safeURL, color: safeColor } = RatoNetUI;
+const $ = id => document.getElementById(id);
+const LS_KEY = 'ratonet_panel_key';
+const ICONES = '/static/icons/icons.svg';
+const ico = (nome, classe = '') => `<svg class="ico ${classe}" aria-hidden="true"><use href="${ICONES}#i-${nome}"/></svg>`;
+const MAX_SOCIALS = 10, MAX_DEST = 5;
+const inteiro = new Intl.NumberFormat('pt-BR', { useGrouping: false, maximumFractionDigits: 0 });
+const decimal = new Intl.NumberFormat('pt-BR', { useGrouping: false, minimumFractionDigits: 1, maximumFractionDigits: 1 });
+let API_KEY = '';
+let STREAMER = null;
+let destinations = [];
+let destCarregado = false, destSujo = false;
+let perfilInicial = null;
+
+// A key vai no header: na URL ela vazaria para logs de proxy e histórico.
+async function api(path, options = {}, key = API_KEY) {
+  const r = await fetch(path, { ...options, headers: { ...options.headers, Authorization: `Bearer ${key}` } });
+  if (r.status === 401 && key && key === API_KEY) sessaoCaiu();
+  return r;
+}
+
+async function lerErro(r) {  // { msg, loc } do detail do FastAPI (422 vem em lista; a troca de câmera manda objeto)
+  const d = (await r.json().catch(() => ({}))).detail;
+  if (Array.isArray(d) && d[0]) return { msg: String(d[0].msg ?? '').replace(/^Value error, /, ''), loc: d[0].loc || [] };
+  return { msg: typeof d === 'string' ? d : String(d?.message ?? ''), loc: [] };
+}
+function textoErro(r, e, padrao) {
+  if (r.status === 429) return 'Muitas tentativas. Espere alguns minutos e tente de novo.';
+  return e.msg || `${padrao} (erro ${r.status}). Tente de novo em instantes.`;
+}
+const SEM_REDE = 'Sem conexão com o servidor. Confira a internet e tente de novo.';
+
+function marcarErro(input, erroEl, msg) {
+  if (input) input.setAttribute('aria-invalid', String(Boolean(msg)));
+  erroEl.innerHTML = msg ? ico('alerta') + esc(msg) : '';
+  erroEl.hidden = !msg;
+}
+
+async function comBotao(btn, texto, fn) {  // estado "enviando" e trava contra clique duplo
+  if (btn.getAttribute('aria-busy') === 'true') return;
+  const antes = btn.innerHTML;
+  btn.setAttribute('aria-busy', 'true');
+  btn.textContent = texto;
+  try { return await fn(); } finally { btn.removeAttribute('aria-busy'); btn.innerHTML = antes; }
+}
+
+function showToast(msg, error = false) { RatoUI.toast(msg, { tipo: error ? 'erro' : 'ok' }); }
+
+// --- Entrar e sair ---
+function erroLogin(msg) {
+  marcarErro($('login-key'), $('login-error'), msg);
+  if (msg) $('login-key').focus();
+}
+
+async function doLogin() {
+  const key = $('login-key').value.trim();
+  if (!key) return erroLogin('Cole a sua API key no campo.');
+  if ($('login-btn').getAttribute('aria-busy') === 'true') return;
+  let r = null;
+  await comBotao($('login-btn'), 'Entrando…', async () => {
+    try { r = await api('/api/me', {}, key); } catch { /* r fica null */ }
+  });
+  if (!r) return erroLogin(SEM_REDE);
+  if (!r.ok) {
+    if (r.status === 401) localStorage.removeItem(LS_KEY);
+    return erroLogin(r.status === 401 ? 'Key não reconhecida. Confira se copiou inteira, sem espaço, e tente de novo.'
+      : r.status === 429 ? 'Muitas tentativas erradas. Espere 5 minutos e tente de novo.'
+      : `O servidor falhou (erro ${r.status}). Tente de novo em instantes.`);
+  }
+  STREAMER = await r.json();
+  API_KEY = key;
+  localStorage.setItem(LS_KEY, key);
+  erroLogin('');
+  showPanel();
+}
+
+function doLogout() {
+  localStorage.removeItem(LS_KEY);
+  location.reload();
+}
+
+function sessaoCaiu() {  // key rotacionada em outro lugar ou conta excluída
+  API_KEY = '';
+  localStorage.removeItem(LS_KEY);
+  $('panel').hidden = $('pular').hidden = $('topo-dir').hidden = true;
+  $('mapa').hidden = true;
+  $('login-screen').hidden = false;
+  $('login-key').value = '';
+  erroLogin('A sua key mudou ou a conta foi excluída. Entre de novo com a key atual.');
+}
+
+function showPanel() {
+  $('login-screen').hidden = true;
+  $('panel').hidden = $('pular').hidden = $('topo-dir').hidden = false;
+  $('eq-key').value = API_KEY;
+  $('pwa-url').value = `${location.origin}/pwa/`;
+  updateStatus();
+  switchTab(location.hash.slice(1) || 'inicio');
+  loadAllData();
+  $('mapa').hidden = !mapa;  // volta depois de uma sessão que caiu
+  atualizarMapa(false);
+  iniciarMapa();
+}
+
+function updateStatus() {
+  const vivo = Boolean(STREAMER.is_live);
+  for (const el of [$('hdr-status'), $('dash-live')]) {
+    el.className = `selo ${vivo ? 'selo-vivo' : 'selo-off'}`;
+    el.textContent = vivo ? 'Ao vivo' : 'Offline';
+  }
+}
+
+// --- Seções (o hash guarda a aba: dá para voltar e abrir em outra aba) ---
+const ABAS = ['inicio', 'perfil', 'destinos', 'overlays'];
+const ABAS_ANTIGAS = { dashboard: 'inicio', profile: 'perfil', keys: 'destinos', livepix: 'overlays' };
+function switchTab(name) {
+  name = ABAS_ANTIGAS[name] || name;
+  if (!ABAS.includes(name)) name = 'inicio';
+  document.querySelectorAll('.tab-content').forEach(el => { el.hidden = el.id !== `tab-${name}`; });
+  document.querySelectorAll('.tab-btn').forEach(el => {
+    if (el.dataset.tab === name) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
+  });
+  if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
+  scrollTo(0, 0);
+  $(`t-${name}`).focus({ preventScroll: true });
+}
+// só hash de aba troca de aba: #conteudo ("Pular para o conteúdo") fica com a rolagem nativa
+addEventListener('hashchange', () => {
+  const h = location.hash.slice(1);
+  if (API_KEY && (ABAS.includes(h) || Object.hasOwn(ABAS_ANTIGAS, h))) switchTab(h);
+});
+
+// --- Carregar ---
+function loadAllData() {
+  loadDashboard();
+  loadProfile();
+  loadDestinations();
+  loadOverlays();
+  loadLivePix();
+  loadFieldConfig();
+}
+
+function pintarAvatar(el, url, nome, cor) {
+  const c = safeColor(cor);
+  el.style.setProperty('--cor', c);
+  el.style.setProperty('--cor-texto', RatoUI.corDoTexto(c));
+  el.textContent = RatoUI.iniciais(nome);
+  const src = /^https:\/\//i.test(url || '') ? safeURL(url) : '';  // o servidor só aceita https
+  el.dataset.src = src;
+  if (!src) return;
+  const img = new Image();
+  img.alt = '';
+  img.referrerPolicy = 'no-referrer';
+  img.onload = () => { if (el.dataset.src === src) el.replaceChildren(img); };  // link quebrado fica nas iniciais
+  img.src = src;
+}
+
+function loadDashboard() {
+  const s = STREAMER;
+  $('hdr-name').textContent = s.name;
+  $('dash-name').textContent = s.name;
+  pintarAvatar($('dash-avatar'), s.avatar_url, s.name, s.color);
+  pintarAoVivo();
+}
+
+function pintarAoVivo() {
+  const s = STREAMER;
+  const pub = s.public_location !== false;
+  $('dash-mapa').innerHTML = `${ico(pub ? 'pino' : 'pino-off')}<span>${pub ? 'Posição pública no mapa' : 'Posição oculta do mapa'}</span>`;
+  const aviso = s.approved === false
+    ? 'Cadastro em análise. Até o admin aprovar, o equipamento não conecta e você não aparece no mapa. Dá para configurar tudo enquanto isso.'
+    : s.approved_by_admin === false ? 'Conta ainda não confirmada pelo admin: telemetria e GPS funcionam, o vídeo ainda não.' : '';
+  $('dash-aviso').hidden = !aviso;
+  $('dash-aviso').querySelector('span').textContent = aviso;
+
+  const vivo = Boolean(s.is_live);
+  $('dash-on').hidden = !vivo;
+  $('dash-off').hidden = vivo;
+  if (!vivo) return;
+  const g = s.gps || {};
+  const temPos = Number.isFinite(g.lat) && Number.isFinite(g.lng) && Boolean(g.lat || g.lng);
+  $('dash-vel').hidden = !temPos;
+  $('dash-speed').textContent = inteiro.format(Number(g.speed_kmh) || 0);
+  $('dash-gps').textContent = temPos ? RatoUI.coordenadas(g.lat, g.lng) : 'Sem posição do GPS';
+  $('dash-gps').classList.toggle('num', temPos);
+
+  const h = s.health || {};
+  const PALAVRA = { healthy: 'Estável', degraded: 'Instável', critical: 'Crítico', down: 'Sem sinal' };
+  const comNota = Object.hasOwn(PALAVRA, h.state);
+  // sem nota, a mensagem do servidor ("Sem dados de vídeo") já é o estado: não repete embaixo
+  $('dash-health-word').textContent = comNota ? PALAVRA[h.state] : h.message || 'Sem dados';
+  $('dash-nota').hidden = $('dash-medidor').hidden = $('dash-health-msg').hidden = !comNota;
+  $('dash-health').textContent = inteiro.format(Number(h.score) || 0);
+  RatoUI.medidor($('dash-medidor'), h.score);
+  $('dash-health-msg').textContent = h.message || '';
+  $('dash-bitrate').textContent = h.bitrate_kbps > 0 ? `${decimal.format(h.bitrate_kbps / 1000)} Mbps` : '';
+
+  const bat = Number(s.hardware?.battery_percent) || 0;  // 0 = aparelho sem sensor de bateria
+  $('dash-bat-linha').hidden = bat <= 0;
+  $('dash-battery').textContent = `${inteiro.format(bat)}%${s.hardware?.battery_charging ? ' · carregando' : ''}`;
+  pintarCameras();
+}
+
+// Troca de câmera: a lista vem do field agent (multicâmera). Com uma câmera só não há o que trocar.
+function pintarCameras() {
+  const ids = STREAMER.cameras?.ids || [];
+  $('dash-cameras').hidden = ids.length < 2;
+  if (ids.length < 2) return;
+  let seg = $('dash-cam-seg');
+  const chave = JSON.stringify(ids);
+  if (seg.dataset.ids !== chave) {  // o segmentado guarda os botões que achou ao ligar: lista nova, elemento novo
+    const novo = seg.cloneNode(false);
+    novo.dataset.ids = chave;
+    for (const id of ids) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.valor = b.title = b.textContent = id;
+      b.setAttribute('aria-pressed', String(id === STREAMER.cameras.active));
+      novo.append(b);
+    }
+    novo.addEventListener('segmentado:mudou', (e) => trocarCamera(e.detail.valor));
+    seg.replaceWith(novo);
+    seg = novo;
+  }
+  // com uma troca no ar, o botão clicado fica marcado até o agente responder
+  if (!seg.hasAttribute('aria-busy')) RatoUI.segmentado(seg).selecionar(STREAMER.cameras.active);
+}
+
+async function trocarCamera(id) {
+  const seg = $('dash-cam-seg');
+  if (seg.hasAttribute('aria-busy')) return;  // um corte por vez; o clique extra volta ao lugar no fim
+  seg.setAttribute('aria-busy', 'true');
+  let r = null;
+  try {
+    r = await api('/api/me/camera', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ camera_id: id }) });
+  } catch { /* r fica null */ }
+  seg.removeAttribute('aria-busy');
+  if (r?.ok) {
+    if (STREAMER.cameras) STREAMER.cameras.active = id;
+    showToast(`Câmera ${id} no ar.`);
+  } else {
+    showToast(r ? textoErro(r, await lerErro(r), 'Não deu para trocar a câmera') : `${SEM_REDE} A câmera não mudou.`, true);
+    atualizarAoVivo();  // o agente pode ter mudado de câmera sozinho
+  }
+  pintarCameras();
+}
+
+// Estado da live sem recarregar a página; o formulário em edição não é tocado.
+async function atualizarAoVivo() {
+  if (!API_KEY || document.hidden) return;
+  try {
+    const r = await api('/api/me');
+    if (!r.ok) return;
+    const me = await r.json();
+    for (const k of ['is_live', 'gps', 'health', 'hardware', 'cameras', 'approved', 'approved_by_admin']) STREAMER[k] = me[k];
+    updateStatus();
+    pintarAoVivo();
+    atualizarMapa();
+  } catch { /* sem rede: tenta no próximo ciclo */ }
+}
+setInterval(atualizarAoVivo, 15000);
+document.addEventListener('visibilitychange', atualizarAoVivo);
+
+// --- Perfil ---
+function lerPerfil() {
+  return {
+    name: $('pf-name').value.trim(),
+    avatar_url: $('pf-avatar').value.trim(),
+    color: $('pf-color').value,
+    socials: [...document.querySelectorAll('#pf-socials input')].map(i => i.value.trim()).filter(Boolean),
+  };
+}
+const perfilMudou = () => perfilInicial && JSON.stringify(lerPerfil()) !== JSON.stringify(perfilInicial);
+
+function loadProfile() {
+  const s = STREAMER;
+  $('pf-name').value = s.name || '';
+  $('pf-avatar').value = s.avatar_url || '';
+  $('pf-color').value = safeColor(s.color).toLowerCase();
+  $('pf-socials').innerHTML = '';
+  (Array.isArray(s.socials) ? s.socials : []).forEach(soc => addSocialInput(soc));
+  contarSocials();
+  $('pf-public-location').checked = s.public_location !== false;
+  mostrarErrosPerfil({});
+  atualizarPrevia();
+  pintarAvatar($('pf-avatar-preview'), $('pf-avatar').value, $('pf-name').value, $('pf-color').value);
+  perfilInicial = lerPerfil();
+}
+
+function atualizarPrevia() {
+  $('pf-previa').style.setProperty('--cor', safeColor($('pf-color').value));
+  $('pf-previa-nome').textContent = $('pf-name').value.trim() || STREAMER.name;
+}
+
+function addSocialInput(value = '') {
+  const li = document.createElement('li');
+  li.className = 'social';
+  li.innerHTML = `<input class="entrada" aria-label="Rede social" maxlength="200" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="@usuario ou link"><button type="button" class="botao botao-icone" data-remover aria-label="Remover rede">${ico('x')}</button>`;
+  li.querySelector('input').value = value;
+  $('pf-socials').append(li);
+  return li.querySelector('input');
+}
+function addSocial() {
+  if ($('pf-socials').children.length >= MAX_SOCIALS) return;
+  const input = addSocialInput();
+  contarSocials();
+  input.focus();
+}
+function contarSocials() {
+  const n = $('pf-socials').children.length;
+  $('pf-socials-conta').textContent = `${n} de ${MAX_SOCIALS}`;
+  $('pf-socials-add').disabled = n >= MAX_SOCIALS;
+}
+
+const CAMPOS_PERFIL = {
+  name: ['pf-name', 'pf-name-erro', 'Nome'],
+  avatar_url: ['pf-avatar', 'pf-avatar-erro', 'Foto'],
+  color: ['pf-color', 'pf-color-erro', 'Cor'],
+  socials: [null, 'pf-socials-erro', 'Redes sociais'],
+};
+function mostrarErrosPerfil(erros) {
+  let primeiro = null;
+  for (const [campo, [input, erro]] of Object.entries(CAMPOS_PERFIL)) {
+    const el = input ? $(input) : document.querySelector('#pf-socials input') || $('pf-socials-add');
+    marcarErro(input ? el : null, $(erro), erros[campo] || '');
+    if (erros[campo] && !primeiro) primeiro = el;
+  }
+  primeiro?.focus();
+  return Boolean(primeiro);
+}
+
+async function saveProfile() {
+  const atual = lerPerfil();
+  // Só o que mudou: um avatar antigo fora da regra nova não pode travar a troca de cor.
+  const body = Object.fromEntries(Object.entries(atual)
+    .filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(perfilInicial[k])));
+  if (!Object.keys(body).length) { mostrarErrosPerfil({}); return RatoUI.toast('Nada mudou no perfil.'); }
+  const erros = {};
+  if ('name' in body && !body.name) erros.name = 'Escreva um nome.';
+  if ('avatar_url' in body && body.avatar_url && !/^https:\/\/[^\s/?#]+/i.test(body.avatar_url)) erros.avatar_url = 'Use um link que comece com https://, ou deixe vazio.';
+  if ('socials' in body && body.socials.length > MAX_SOCIALS) erros.socials = `O limite é de ${MAX_SOCIALS} redes. Remova ${body.socials.length - MAX_SOCIALS}.`;
+  if (mostrarErrosPerfil(erros)) return;
+
+  await comBotao($('pf-save'), 'Salvando…', async () => {
+    let r;
+    try {
+      r = await api('/api/me', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    } catch { return showToast(SEM_REDE, true); }
+    if (r.ok) {
+      perfilInicial = atual;
+      showToast('Perfil salvo');
+      try { const me = await api('/api/me'); if (me.ok) { STREAMER = await me.json(); loadDashboard(); updateStatus(); atualizarMapa(); } } catch { /* o salvo vale; o resumo atualiza no próximo ciclo */ }
+      return;
+    }
+    if (r.status === 409) {
+      mostrarErrosPerfil({ name: 'Esse nome já é usado por outro streamer. Escolha outro.' });
+      return showToast('Nome já usado por outro streamer', true);
+    }
+    const e = await lerErro(r);
+    const campo = e.loc.find(p => Object.hasOwn(CAMPOS_PERFIL, p));
+    if (r.status === 422 && campo) {
+      mostrarErrosPerfil({ [campo]: e.msg });
+      return showToast(`${CAMPOS_PERFIL[campo][2]}: ${e.msg}`, true);
+    }
+    showToast(textoErro(r, e, 'Não deu para salvar o perfil'), true);
+  });
+}
+
+async function savePublicLocation(visible) {
+  const el = $('pf-public-location');
+  el.disabled = true;
+  let ok = false;
+  try {
+    const r = await api('/api/me', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ public_location: visible }) });
+    ok = r.ok;
+  } catch { /* trata abaixo */ }
+  el.disabled = false;
+  if (ok) {
+    STREAMER.public_location = visible;
+    pintarAoVivo();
+    showToast(visible ? 'Sua posição aparece no mapa público' : 'Sua posição saiu do mapa público');
+  } else {
+    el.checked = !visible;
+    showToast('Não deu para salvar a privacidade. Tente de novo.', true);
+  }
+}
+
+async function deleteAccount() {
+  const ok = await confirmar({
+    titulo: 'Excluir a sua conta?',
+    texto: 'Perfil, API key, pull key, destinos e token LivePix são apagados, e as sessões ao vivo caem. Não dá para desfazer.',
+    botao: 'Excluir conta',
+    nome: STREAMER.name,
+    destrutivo: true,
+  });
+  if (!ok) return;
+  let r;
+  try { r = await api('/api/me', { method: 'DELETE' }); } catch { return showToast(`${SEM_REDE} A conta não foi excluída.`, true); }
+  if (!r.ok) return showToast(textoErro(r, await lerErro(r), 'Não deu para excluir a conta'), true);
+  API_KEY = '';  // sem aviso de "alterações não salvas" ao recarregar
+  doLogout();
+}
+
+// --- Destinos ---
+const PLATFORMS = {
+  twitch: { nome: 'Twitch', prefix: 'rtmp://live.twitch.tv/app/' },
+  youtube: { nome: 'YouTube', prefix: 'rtmp://a.rtmp.youtube.com/live2/' },
+  kick: { nome: 'Kick', prefix: 'rtmps://fa723fc1b171.global-contribute.live-video.net/app/' },
+  custom: { nome: 'Outro servidor RTMP', prefix: '' },
+};
+const plataforma = p => (Object.hasOwn(PLATFORMS, p) ? PLATFORMS[p] : null);
+
+async function loadDestinations() {
+  try {
+    const r = await api('/api/me/destinations/full');
+    if (!r.ok) throw new Error(r.status);
+    const lista = (await r.json()).destinations;
+    destinations = Array.isArray(lista) ? lista : [];
+    destCarregado = true;
+  } catch {
+    destinations = [];
+    destCarregado = false;  // salvar agora apagaria os destinos que não vieram
+  }
+  destSujo = false;
+  renderDestinations();
+}
+
+function renderDestinations() {
+  const list = $('dest-list');
+  list.innerHTML = destinations.map((d, i) => {
+    const nome = esc(plataforma(d.platform)?.nome ?? d.platform);
+    const qual = `${nome} ${i + 1}`;  // nome acessível único: com 5 destinos iguais, "Ativo" sozinho não diz qual
+    return `<li class="destino">
+      <div class="destino-topo">
+        <b class="destino-nome">${nome}</b>
+        <label class="toggle"><input type="checkbox" role="switch" class="dest-enabled" data-idx="${i}" ${d.enabled !== false ? 'checked' : ''}> Ativo<span class="sr">: ${qual}</span></label>
+        <button type="button" class="botao botao-icone sem-fundo" data-remover-dest="${i}" aria-label="Remover destino ${qual}">${ico('lixeira')}</button>
+      </div>
+      <div class="campo">
+        <label for="dest-url-${i}">URL RTMP com a chave<span class="sr">: ${qual}</span></label>
+        <div class="campo-segredo">
+          <input class="entrada num dest-url" id="dest-url-${i}" data-idx="${i}" type="password" maxlength="2048" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="dest-url-${i}-erro">
+          <button type="button" class="botao botao-icone" data-segredo="dest-url-${i}" data-nome="URL ${qual}" aria-pressed="false" aria-label="Mostrar URL ${qual}">${ico('olho', 'ico-mostrar')}${ico('olho-fechado', 'ico-ocultar')}</button>
+        </div>
+        <p class="campo-erro" id="dest-url-${i}-erro" hidden></p>
+      </div>
+    </li>`;
+  }).join('');
+  list.querySelectorAll('.dest-url').forEach(el => { el.value = destinations[+el.dataset.idx].rtmp_url ?? ''; });
+  $('dest-load-erro').hidden = destCarregado;
+  $('dest-empty').hidden = !destCarregado || destinations.length > 0;
+  $('dest-add').disabled = !destCarregado || destinations.length >= MAX_DEST;
+  $('dest-platform').disabled = $('dest-add').disabled;
+  $('dest-limite').textContent = destinations.length >= MAX_DEST
+    ? `Limite de ${MAX_DEST} destinos. Remova um para trocar.` : `${destinations.length} de ${MAX_DEST} destinos.`;
+  $('dest-save').hidden = !destCarregado || (!destinations.length && !destSujo);
+}
+
+function addDestination() {
+  if (!destCarregado || destinations.length >= MAX_DEST) return;
+  const platform = $('dest-platform').value;
+  destinations.push({ platform, rtmp_url: (plataforma(platform) || PLATFORMS.custom).prefix, enabled: true });
+  destSujo = true;
+  renderDestinations();
+  const input = $(`dest-url-${destinations.length - 1}`);
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+function removeDest(i) {
+  destinations.splice(i, 1);
+  destSujo = true;
+  renderDestinations();
+  $('dest-platform').focus();
+}
+
+function erroRtmp(v, ativo) {  // as mesmas regras do servidor (validate_rtmp_url), com a correção
+  if (v !== v.trim()) return 'Tire o espaço do começo ou do fim da URL.';
+  if (!/^rtmps?:\/\/[^\s/?#]+/i.test(v)) return 'Use uma URL que comece com rtmp:// ou rtmps://.';
+  if (/[|[\]\\'\u0000-\u001f]/.test(v)) return 'Tire da URL os caracteres | [ ] \\ e \', que o servidor não aceita.';
+  // regra só daqui (o servidor aceita): desligado, um destino sem chave não pode travar o salvar dos outros
+  if (ativo && v.endsWith('/')) return 'Cole a sua chave de transmissão no fim da URL.';
+  return '';
+}
+
+async function saveDestinations() {
+  if (!destCarregado) return;
+  let primeiro = null;
+  destinations.forEach((d, i) => {
+    const msg = erroRtmp(String(d.rtmp_url ?? ''), d.enabled !== false);
+    marcarErro($(`dest-url-${i}`), $(`dest-url-${i}-erro`), msg);
+    if (msg && !primeiro) primeiro = $(`dest-url-${i}`);
+  });
+  if (primeiro) return primeiro.focus();
+  await comBotao($('dest-save'), 'Salvando…', async () => {
+    let r;
+    try {
+      r = await api('/api/me/destinations', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(destinations) });
+    } catch { return showToast(`${SEM_REDE} Os destinos não foram salvos.`, true); }
+    if (r.ok) { destSujo = false; return showToast('Destinos salvos'); }
+    const e = await lerErro(r);
+    const i = e.loc.find(Number.isInteger);
+    if (r.status === 422 && $(`dest-url-${i}`)) {
+      marcarErro($(`dest-url-${i}`), $(`dest-url-${i}-erro`), e.msg);
+      $(`dest-url-${i}`).focus();
+    }
+    showToast(textoErro(r, e, 'Não deu para salvar os destinos'), true);
+  });
+}
+
+// --- Overlays ---
+const OVERLAYS = [
+  ['speed', 'Velocidade', 'Velocidade em km/h, rumo e altitude.'],
+  ['map', 'Mapa', 'Mapa com a sua posição e o trajeto.'],
+  ['location', 'Localização', 'Nome do lugar onde você está, sem coordenadas.'],
+  ['health', 'Saúde da conexão', 'Nota do vídeo e estado de cada conexão.'],
+  ['livepix', 'LivePix', 'Alertas de doação do LivePix.'],
+];
+
+function overlayUrl(name) {
+  return `${location.origin}/static/overlays/${name}.html?streamer_id=${encodeURIComponent(STREAMER.id)}&pull_key=${encodeURIComponent(STREAMER.pull_key || '')}`;
+}
+
+function loadOverlays() {
+  $('overlay-list').innerHTML = OVERLAYS.map(([id, nome, desc]) => `
+    <li class="overlay">
+      <div class="overlay-txt">
+        <span class="overlay-nome">${nome}${id === 'livepix' ? ' <span class="selo" data-lp-sem-token hidden>Falta o token</span>' : ''}</span>
+        <span class="legenda texto-2">${desc}</span>
+      </div>
+      <div class="overlay-acoes">
+        <button type="button" class="botao botao-secundario" data-copiar="${esc(overlayUrl(id))}" data-copiado="Copiado">${ico('copiar')}<span class="rotulo">Copiar link</span><span class="sr"> do overlay ${nome}</span></button>
+        <a class="botao botao-icone" href="${esc(overlayUrl(id))}" target="_blank" rel="noopener" aria-label="Abrir o overlay ${nome} em nova aba">${ico('externo')}</a>
+      </div>
+    </li>`).join('');
+  updateLivePixUrl();
+}
+
+async function rotateApiKey() {
+  const ok = await confirmar({
+    titulo: 'Gerar uma nova API key?',
+    texto: 'A key atual para de valer na hora. O agente de campo e o rastreador GPS caem até receberem a nova: troque FIELD_API_KEY no .env do agente e entre de novo no rastreador.',
+    botao: 'Gerar nova key',
+  });
+  if (!ok) return;
+  let r;
+  try { r = await api('/api/me/rotate-key', { method: 'POST' }); } catch { return showToast(`${SEM_REDE} A key não mudou.`, true); }
+  if (!r.ok) return showToast(textoErro(r, await lerErro(r), 'Não deu para gerar a nova key'), true);
+  API_KEY = (await r.json()).api_key;
+  localStorage.setItem(LS_KEY, API_KEY);
+  $('eq-key').value = API_KEY;
+  loadFieldConfig();
+  showToast('Nova API key gerada. Atualize o .env do agente de campo.');
+}
+
+async function rotatePullKey() {
+  const ok = await confirmar({
+    titulo: 'Gerar uma nova pull key?',
+    texto: 'Os links atuais dos overlays param de funcionar na hora. Depois, copie os links novos e troque cada um no OBS.',
+    botao: 'Gerar nova pull key',
+  });
+  if (!ok) return;
+  let r;
+  try { r = await api('/api/me/rotate-pull-key', { method: 'POST' }); } catch { return showToast(`${SEM_REDE} A pull key não mudou.`, true); }
+  if (!r.ok) return showToast(textoErro(r, await lerErro(r), 'Não deu para gerar a nova pull key'), true);
+  STREAMER.pull_key = (await r.json()).pull_key;
+  loadOverlays();
+  showToast('Nova pull key gerada. Troque os links dos overlays no OBS.');
+}
+
+async function loadFieldConfig() {
+  let env = '';
+  try { const r = await api('/api/me/config'); if (r.ok) env = (await r.json()).env_content || ''; } catch { /* fica a mensagem */ }
+  // Na tela a key fica mascarada (live com tela compartilhada); a cópia leva o arquivo inteiro.
+  $('field-config').value = env ? env.replace(/^(FIELD_API_KEY=).+$/m, `$1${'•'.repeat(12)}`)
+    : 'Não deu para carregar a configuração. Recarregue a página.';
+  const btn = $('copiar-env');
+  btn.disabled = !env;
+  if (env) btn.dataset.copiar = env; else delete btn.dataset.copiar;
+}
+
+// --- LivePix ---
+async function loadLivePix() {
+  try {
+    const r = await api('/api/me/livepix');
+    if (!r.ok) throw new Error(r.status);
+    $('lp-token').value = (await r.json()).token || '';
+    $('lp-save').disabled = false;
+    marcarErro(null, $('lp-erro'), '');
+  } catch {
+    $('lp-save').disabled = true;  // salvar sem ter lido apagaria o token atual
+    marcarErro(null, $('lp-erro'), 'Não deu para carregar o token. Recarregue a página.');
+  }
+  updateLivePixUrl();
+}
+
+async function saveLivePix() {
+  const token = $('lp-token').value.trim();
+  await comBotao($('lp-save'), 'Salvando…', async () => {
+    let r;
+    try {
+      r = await api('/api/me/livepix', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+    } catch { return showToast(`${SEM_REDE} O token não foi salvo.`, true); }
+    if (r.ok) { showToast(token ? 'Token LivePix salvo' : 'Token LivePix removido'); updateLivePixUrl(); }
+    else showToast(textoErro(r, await lerErro(r), 'Não deu para salvar o token'), true);
+  });
+}
+
+function updateLivePixUrl() {
+  const tem = Boolean($('lp-token').value.trim());
+  document.querySelectorAll('[data-lp-sem-token]').forEach(el => { el.hidden = tem; });
+  $('lp-overlay-url').textContent = tem ? 'Overlay LivePix pronto: copie o link na lista acima.' : 'Sem token, o overlay LivePix fica vazio.';
+}
+
+// --- Confirmação ---
+function confirmar({ titulo, texto, botao, nome = '', destrutivo = false }) {
+  const dlg = $('confirmar'), ok = $('dlg-ok'), input = $('dlg-nome');
+  $('dlg-titulo').textContent = titulo;
+  $('dlg-texto').textContent = texto;
+  ok.textContent = botao;
+  ok.className = `botao ${destrutivo ? 'botao-destrutivo' : 'botao-primario'}`;
+  $('dlg-campo').hidden = !nome;
+  $('dlg-alvo').textContent = nome;
+  input.value = '';
+  ok.disabled = Boolean(nome);
+  input.oninput = () => { ok.disabled = input.value.trim() !== nome.trim(); };
+  dlg.returnValue = '';
+  dlg.showModal();
+  (nome ? input : $('dlg-cancelar')).focus();
+  return new Promise(res => dlg.addEventListener('close', () => res(dlg.returnValue === 'sim'), { once: true }));
+}
+$('dlg-cancelar').addEventListener('click', () => $('confirmar').close('nao'));
+
+// --- Mapa de fundo (só no computador largo: abaixo disso o painel cobriria a atribuição) ---
+const OSM_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_ATRIB = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+const BRASIL = [[-33.8, -74], [5.3, -34.8]];
+const telaLarga = matchMedia('(min-width: 1180px)');
+const reduzMovimento = matchMedia('(prefers-reduced-motion: reduce)');
+let mapa = null, marcador = null, mapaIniciado = false;
+
+async function iniciarMapa() {
+  if (mapaIniciado || !telaLarga.matches || !window.L) return;
+  mapaIniciado = true;
+  let cfg = {};
+  try { const r = await api('/api/map'); if (r.ok) cfg = await r.json(); } catch { /* fica o OSM padrão */ }
+  $('mapa').hidden = false;
+  mapa = L.map('mapa', { zoomControl: false, dragging: false, touchZoom: false, scrollWheelZoom: false,
+    doubleClickZoom: false, boxZoom: false, keyboard: false });
+  mapa.attributionControl.setPrefix(false);
+  L.tileLayer(typeof cfg.tile_url === 'string' && cfg.tile_url ? cfg.tile_url : OSM_URL, {
+    maxZoom: 19, attribution: typeof cfg.attribution === 'string' && cfg.attribution ? cfg.attribution : OSM_ATRIB,
+  }).addTo(mapa);
+  atualizarMapa(false);
+}
+
+function atualizarMapa(animar = !reduzMovimento.matches) {
+  if (!mapa || !STREAMER) return;
+  const g = STREAMER.is_live ? STREAMER.gps : null;
+  const pos = g && Number.isFinite(g.lat) && Number.isFinite(g.lng) && (g.lat || g.lng) ? [g.lat, g.lng] : null;
+  // o ponto fica no meio da faixa de mapa livre, à direita do painel
+  const livre = document.querySelector('.secoes').getBoundingClientRect().right;
+  mapa.fitBounds(pos ? [pos, pos] : BRASIL, { paddingTopLeft: [livre, 60], maxZoom: 13, animate: animar });
+  if (!pos) { marcador?.remove(); marcador = null; return; }
+  const icon = L.divIcon({ className: 'marcador-wrap', iconSize: [0, 0], iconAnchor: [0, 0],
+    html: `<div class="marcador sel" style="--cor:${safeColor(STREAMER.color)}"><svg class="marcador-pino" viewBox="0 0 32 32" style="transform:rotate(${(Number(g.heading) || 0) - 90}deg)" aria-hidden="true"><use href="${ICONES}#pino-rato"/></svg><span class="marcador-etiqueta"><span class="marcador-ponto"></span><span class="marcador-nome">${esc(STREAMER.name)}</span><span class="num">${inteiro.format(Number(g.speed_kmh) || 0)}</span></span></div>` });
+  if (marcador) marcador.setLatLng(pos).setIcon(icon);
+  else marcador = L.marker(pos, { icon, interactive: false, keyboard: false }).addTo(mapa);
+}
+telaLarga.addEventListener('change', () => {
+  if (!API_KEY) return;
+  if (mapa) { mapa.invalidateSize(); atualizarMapa(false); } else iniciarMapa();
+});
+
+// --- Ligações ---
+$('form-login').addEventListener('submit', e => { e.preventDefault(); doLogin(); });
+$('form-perfil').addEventListener('submit', e => { e.preventDefault(); saveProfile(); });
+$('pf-public-location').addEventListener('change', e => savePublicLocation(e.target.checked));
+$('pf-name').addEventListener('input', atualizarPrevia);
+$('pf-color').addEventListener('input', () => {
+  atualizarPrevia();
+  const prev = $('pf-avatar-preview');
+  prev.style.setProperty('--cor', safeColor($('pf-color').value));
+  prev.style.setProperty('--cor-texto', RatoUI.corDoTexto($('pf-color').value));
+});
+// change, não input: não busca a foto a cada letra digitada
+$('pf-avatar').addEventListener('change', () => pintarAvatar($('pf-avatar-preview'), $('pf-avatar').value.trim(), $('pf-name').value, $('pf-color').value));
+$('pf-socials').addEventListener('click', e => {
+  const li = e.target.closest('[data-remover]')?.closest('li');
+  if (!li) return;
+  const vizinho = li.nextElementSibling || li.previousElementSibling;
+  li.remove();
+  contarSocials();
+  (vizinho?.querySelector('input') || $('pf-socials-add')).focus();
+});
+$('dest-list').addEventListener('input', e => {
+  const d = destinations[+e.target.dataset.idx];
+  if (!d) return;
+  if (e.target.matches('.dest-url')) { d.rtmp_url = e.target.value; marcarErro(e.target, $(`${e.target.id}-erro`), ''); }
+  if (e.target.matches('.dest-enabled')) d.enabled = e.target.checked;
+  destSujo = true;
+  $('dest-save').hidden = false;
+});
+$('dest-list').addEventListener('click', e => {
+  const b = e.target.closest('[data-remover-dest]');
+  if (b) removeDest(+b.dataset.removerDest);
+});
+addEventListener('beforeunload', e => { if (API_KEY && (destSujo || perfilMudou())) e.preventDefault(); });
+
+document.addEventListener('DOMContentLoaded', async () => {
+  const saved = localStorage.getItem(LS_KEY);
+  if (saved) {
+    $('login-key').value = saved;
+    await doLogin();
+  }
+});
+</script>
+</body>
+</html>
