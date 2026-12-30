@@ -10,6 +10,7 @@ services:
     env_file: .env
     environment:
       - DB_PATH=/app/data/ratonet.db
+      - SRTLA_ENABLED=true
       - DASHBOARD_STATIC_DIR=/app
       # Confia no X-Forwarded-For só do Caddy e do host (redes padrão do Docker), para o rate
       # limit ver o IP real. Com "*" o uvicorn pegaria o 1º IP do header, que o cliente escolhe.

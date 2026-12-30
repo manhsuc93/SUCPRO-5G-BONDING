@@ -2,28 +2,27 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# FFmpeg inclui o listener SRT e a distribuição RTMP.
+# Build the SRTLA receiver from the same source revision used by the Android sender.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ffmpeg && \
+    apt-get install -y --no-install-recommends ffmpeg build-essential make && \
     rm -rf /var/lib/apt/lists/*
 
-# Servidor e FFmpeg rodam sem root; o setpriv (util-linux) faz a troca no entrypoint.
-RUN useradd --system --no-create-home --shell /usr/sbin/nologin ratonet && \
-    command -v setpriv
+COPY srtla/ /tmp/srtla/
+RUN make -C /tmp/srtla srtla_rec VERSION=SUCPRO && \
+    install -m 0755 /tmp/srtla/srtla_rec /usr/local/bin/srtla_rec && \
+    rm -rf /tmp/srtla
 
-# Instala dependências Python
+RUN useradd --system --no-create-home --shell /usr/sbin/nologin ratonet
+
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copia projeto
 COPY . .
-
-# Instala o pacote
 RUN pip install --no-cache-dir -e .
 
 EXPOSE 8000
+EXPOSE 9000-9099/udp
 
-# Health check
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/status')" || exit 1
 

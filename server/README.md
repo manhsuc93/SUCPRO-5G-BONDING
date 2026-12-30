@@ -826,3 +826,23 @@ As fontes (OFL), os ícones (Lucide, ISC) e o Leaflet (BSD-2) são servidos loca
 ## Licença
 
 MIT — veja [LICENSE](LICENSE).
+
+## SUCPRO SRTLA receiver
+
+This deployment builds `srtla_rec` from the receiver source shipped in `server/srtla/`.
+The source is taken from the same Android project revision so sender and receiver
+use a matching SRTLA protocol implementation.
+
+`docker-compose.yml` enables SRTLA with `SRTLA_ENABLED=true`. For each field
+stream, the server allocates an SRT input port and starts `srtla_rec` on the
+next UDP port (`SRTLA UDP = SRT port + 1`). Docker publishes UDP ports
+9000-9099. Configure the Android sender with the public server hostname/IP and
+the SRTLA UDP port supplied by the session configuration.
+
+This change adds and builds the SRTLA receiver; it does not provision a public
+VPS, open the provider firewall/security group, configure a domain/TLS, create
+streamer credentials, or prove real multi-network operation. Open UDP
+9000-9099 on the VPS firewall as well as Docker and test on a staging VPS.
+
+The bundled SRTLA receiver source is licensed under AGPL-3.0. Retain its
+license and make corresponding source available when required by that license.
