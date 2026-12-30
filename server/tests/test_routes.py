@@ -314,3 +314,49 @@ async def test_private_destination_allowed_only_with_flag(client, monkeypatch):
     response = await client.put('/api/me/destinations', params={'api_key': s['api_key']},
                                 json=[{'platform': 'custom', 'rtmp_url': 'rtmp://127.0.0.1/live/key'}])
     assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_bonding_session_requires_admin_approval_and_returns_sender_config(client, monkeypatch):
+    from ratonet.dashboard.ws_handler import manager
+
+    settings.database.auto_approve = True
+    registration = await client.post("/api/register", json={
+        "name": "Bonding Test", "email": "bonding@test.com",
+    })
+    api_key = registration.json()["api_key"]
+    streamer_id = registration.json()["id"]
+
+    # Auto approval alone must not grant video; admin approval is required.
+    denied = await client.post(
+        "/api/me/bonding/session",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"transport": "srtla", "local_listen_port": 6000},
+    )
+    assert denied.status_code == 403
+
+    await db.approve_streamer(streamer_id, db_path=settings.database.path)
+    monkeypatch.setattr(settings.srtla, "enabled", True)
+    monkeypatch.setattr(manager, "start_video_session", AsyncMock(return_value={
+        "transport": "srtla", "port": 9001, "srt_port": 9000,
+        "passphrase": "test-passphrase-123", "latency_ms": 500,
+    }))
+    ready = await client.post(
+        "/api/me/bonding/session",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"transport": "srtla", "local_listen_port": 6000},
+    )
+    assert ready.status_code == 200
+    data = ready.json()
+    assert data["srtla_port"] == 9001
+    assert data["local_listen_port"] == 6000
+    assert "passphrase=test-passphrase-123" in data["local_srt_url"]
+
+    monkeypatch.setattr(manager, "stop_video_session", AsyncMock())
+    stopped = await client.delete(
+        "/api/me/bonding/session",
+        headers={"Authorization": f"Bearer {api_key}"},
+    )
+    assert stopped.status_code == 200
+    manager.stop_video_session.assert_awaited_once_with(streamer_id)
+    settings.database.auto_approve = False

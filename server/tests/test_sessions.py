@@ -254,3 +254,53 @@ async def test_session_end_forgets_cached_location(manager):
     geocoder._cache['streamer'] = (1.0, 2.0, 0.0, 'Bairro antigo')
     await manager.disconnect_field('streamer', ws)
     assert geocoder.get_cached_location('streamer') is None
+
+
+async def test_rest_video_session_returns_srtla_config_and_is_idempotent(manager, monkeypatch):
+    from ratonet.dashboard import ws_handler
+    from ratonet.config import settings
+
+    class FakeReceiver:
+        def __init__(self, listen_port, forward_srt_port, binary_path=""):
+            self.listen_port = listen_port
+            self.forward_srt_port = forward_srt_port
+            self.stopped = False
+
+        async def start(self):
+            return True
+
+        async def stop(self):
+            self.stopped = True
+
+    monkeypatch.setattr(ws_handler, "SRTLAReceiver", FakeReceiver)
+    old_enabled = settings.srtla.enabled
+    settings.srtla.enabled = True
+    manager.streamer_relay.start_for_streamer = AsyncMock()
+    manager.streamer_relay.stop_for_streamer = AsyncMock()
+
+    try:
+        data = profile()
+        first = await manager.start_video_session(data, "srtla")
+        second = await manager.start_video_session(data, "srtla")
+        assert first == second
+        assert first["transport"] == "srtla"
+        assert first["port"] == first["srt_port"] + 1
+        assert len(first["passphrase"]) >= 10
+        assert manager.port_allocator.get_port("streamer") == first["srt_port"]
+        await manager.stop_video_session("streamer")
+        assert manager.port_allocator.get_port("streamer") is None
+        assert "streamer" not in manager.video_configs
+    finally:
+        settings.srtla.enabled = old_enabled
+
+
+async def test_rest_video_session_rejects_disabled_srtla(manager):
+    from ratonet.config import settings
+    old_enabled = settings.srtla.enabled
+    settings.srtla.enabled = False
+    try:
+        with pytest.raises(RuntimeError):
+            await manager.start_video_session(profile(), "srtla")
+        assert manager.port_allocator.get_port("streamer") is None
+    finally:
+        settings.srtla.enabled = old_enabled
