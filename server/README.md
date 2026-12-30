@@ -827,22 +827,28 @@ As fontes (OFL), os ícones (Lucide, ISC) e o Leaflet (BSD-2) são servidos loca
 
 MIT — veja [LICENSE](LICENSE).
 
-## SUCPRO SRTLA receiver
 
-This deployment builds `srtla_rec` from the receiver source shipped in `server/srtla/`.
-The source is taken from the same Android project revision so sender and receiver
-use a matching SRTLA protocol implementation.
+## SUCPRO Android SRTLA session API
 
-`docker-compose.yml` enables SRTLA with `SRTLA_ENABLED=true`. For each field
-stream, the server allocates an SRT input port and starts `srtla_rec` on the
-next UDP port (`SRTLA UDP = SRT port + 1`). Docker publishes UDP ports
-9000-9099. Configure the Android sender with the public server hostname/IP and
-the SRTLA UDP port supplied by the session configuration.
+The Docker image builds `srtla_rec` from `server/srtla/`, copied from the
+SRTLA source tree bundled with the Android project. The container enables
+`SRTLA_ENABLED=true` and exposes UDP 9000-9099. Per-streamer allocation uses
+an SRT input port and the following UDP port for SRTLA.
 
-This change adds and builds the SRTLA receiver; it does not provision a public
-VPS, open the provider firewall/security group, configure a domain/TLS, create
-streamer credentials, or prove real multi-network operation. Open UDP
-9000-9099 on the VPS firewall as well as Docker and test on a staging VPS.
+An administrator-approved streamer can start a session with:
 
-The bundled SRTLA receiver source is licensed under AGPL-3.0. Retain its
-license and make corresponding source available when required by that license.
+`POST /api/me/bonding/session` using `Authorization: Bearer <api_key>`
+and JSON `{"transport":"srtla","local_listen_port":6000}`.
+
+The response provides `srtla_host`, `srtla_port`, `local_listen_port`,
+`srt_passphrase`, and `local_srt_url`. Configure the Android SRTLA sender
+with the returned host/port and configure the SRT source application to
+send to the returned localhost SRT URL. Stop the session with
+`DELETE /api/me/bonding/session` using the same Bearer key.
+
+Do not expose API keys in URLs or screenshots. Use HTTPS/WSS through Caddy.
+The upstream SRTLA README included in `srtla/README.md` explicitly labels
+this receiver unsupported/no longer under development and notes that SRTLA
+itself does not provide authentication/encryption. SRT media encryption is
+configured separately by the SRT passphrase. Keep the receiver behind
+appropriate firewall and access controls and validate before production.

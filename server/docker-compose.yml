@@ -11,6 +11,10 @@ services:
     environment:
       - DB_PATH=/app/data/ratonet.db
       - SRTLA_ENABLED=true
+      - SRTLA_BINARY_PATH=/usr/local/bin/srtla_rec
+      - SRT_BASE_PORT=9000
+      - SRT_MAX_LINKS=4
+      - SRT_MAX_STREAMERS=25
       - DASHBOARD_STATIC_DIR=/app
       # Confia no X-Forwarded-For só do Caddy e do host (redes padrão do Docker), para o rate
       # limit ver o IP real. Com "*" o uvicorn pegaria o 1º IP do header, que o cliente escolhe.

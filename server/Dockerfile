@@ -2,9 +2,10 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Build the SRTLA receiver from the same source revision used by the Android sender.
+# FFmpeg receives SRT and relays it to configured RTMP/RTMPS destinations.
+# Build the SRTLA receiver from the matching sender project's source.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ffmpeg build-essential make && \
+    apt-get install -y --no-install-recommends ffmpeg build-essential make util-linux && \
     rm -rf /var/lib/apt/lists/*
 
 COPY srtla/ /tmp/srtla/
@@ -12,7 +13,8 @@ RUN make -C /tmp/srtla srtla_rec VERSION=SUCPRO && \
     install -m 0755 /tmp/srtla/srtla_rec /usr/local/bin/srtla_rec && \
     rm -rf /tmp/srtla
 
-RUN useradd --system --no-create-home --shell /usr/sbin/nologin ratonet
+RUN useradd --system --no-create-home --shell /usr/sbin/nologin ratonet && \
+    command -v setpriv
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
